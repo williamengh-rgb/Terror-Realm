@@ -1,0 +1,109 @@
+Create a terrifying first-person survival horror game set inside an endless dark labyrinth filled with narrow corridors, abandoned rooms, flickering lights, blood-stained walls, and distorted industrial architecture. The goal is not to escape the labyrinth, but to survive as long as possible against increasingly dangerous monsters hunting the player.
+
+The atmosphere should feel oppressive, tense, and unpredictable. The game should contain genuinely scary horror elements with intense jump scares, disturbing creature designs, eerie ambient noises, sudden audio distortions, whispers, metallic scraping sounds, distant screams, and moments of complete silence to build tension. The horror should feel psychological as well as physical.
+
+Despite the dark tone, include occasional comedic moments to relieve tension. These comedic elements should be subtle and unexpected, such as strange monster behaviors, absurd hidden notes, funny emergency announcements, creepy mannequins posed humorously, or rare joke encounters that temporarily break the tension before returning to horror.
+
+The game must include full first-person movement controls:
+
+Walking
+Running
+Jumping
+Crouching
+Strafing
+Looking around smoothly
+Sprint stamina system
+
+The player begins with a flashlight and later acquires a handgun capable of defending against monsters. Ammunition should be limited to maintain tension.
+
+A major gameplay mechanic is descending deeper into the labyrinth. Throughout the maze, the player must search for hidden staircases that lead to lower underground levels. Each lower level becomes progressively more dangerous and psychologically disturbing. The deeper the player descends:
+
+The environment becomes darker and more distorted
+Monster spawn rates increase
+New monster types appear
+Existing monsters become faster and more aggressive
+Resources and ammunition become rarer
+Audio hallucinations and visual distortions intensify
+Survival becomes significantly harder
+
+Each floor should have its own unique atmosphere, visual theme, and environmental storytelling while still maintaining the oppressive labyrinth design. Some lower levels should feel almost impossible to survive in for long periods of time.
+
+Enemy system:
+
+Weak monsters: fast but fragile, die in one shot.
+Medium monsters: more aggressive and durable, require two shots to kill.
+Hard monsters: terrifying unstoppable entities that cannot die. Shooting them only slows them temporarily, forcing the player to hide or escape.
+
+Monster AI should be dynamic and unpredictable:
+
+Patrol randomly
+Investigate sounds
+Chase aggressively when alerted
+Occasionally stalk the player silently
+Appear unexpectedly around corners or behind the player
+Trigger cinematic jump scares
+
+The labyrinth should constantly feel disorienting and unsafe:
+
+Some hallways subtly change over time
+Lights flicker dynamically
+Doors open or close on their own
+Randomized scare events occur during gameplay
+Different sections of the labyrinth have unique visual themes
+
+Visual style:
+
+Photorealistic graphics
+Volumetric fog
+Dynamic shadows
+Realistic flashlight lighting
+Wet reflective surfaces
+Heavy darkness with limited visibility
+Detailed environmental storytelling
+
+Audio design is extremely important:
+
+Distant footsteps
+Echoing screams
+Electrical buzzing
+Radio static
+Monster breathing
+Sudden silence before scares
+Directional audio cues for enemy positioning
+
+Gameplay systems:
+
+Health system
+Limited ammo
+Collectible supplies
+Hidden safe areas
+Randomized monster spawns
+Survival timer or wave progression
+Increasing difficulty over time
+
+Include highly cinematic jump scares that feel earned and unpredictable rather than constant spam. Build long periods of tension before major scare moments.
+
+Use free downloadable 3D models for monsters and weapons from online sources such as Sketchfab or Pixabay.
+
+Suggested monster models:
+
+Zombie creature model:
+https://sketchfab.com/3d-models/zombie-6ff73b06cf63405d9557720c78cf5e0c
+Necromorph-style horror monster:
+https://sketchfab.com/3d-models/zombie-monster-slasher-necromorph-d2f9be4f379a410f8c88745921bde6a0
+Ripper zombie creature:
+https://sketchfab.com/3d-models/ripper-zombie-free-download-c5a77a38545543ce9c64eaa534afc23b
+
+Suggested weapon model:
+
+Game-ready G19 pistol:
+https://sketchfab.com/3d-models/g19-pistol-game-ready-free-version-e3412d9803f04bdaa97ad9b68ed665d7
+
+Inspirations:
+
+Outlast
+Resident Evil 7: Biohazard
+The Backrooms
+Dead Space
+
+The final experience should feel terrifying, immersive, chaotic, and replayable, making players constantly afraid of what is waiting around the next corner and even more afraid of what exists deeper below them.
