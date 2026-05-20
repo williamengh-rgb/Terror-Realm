@@ -356,8 +356,8 @@ function WallMesh({ maze }: { maze: MazeData }) {
       <meshStandardMaterial
         map={wallTex}
         roughnessMap={wallRoughTex}
-        color="#c8a8a8"
-        roughness={0.88}
+        color="#ffffff"
+        roughness={0.82}
         metalness={0.06}
       />
     </instancedMesh>
@@ -408,7 +408,7 @@ function TorchLight({ x, z, seed }: { x: number; z: number; seed: number }) {
         <sphereGeometry args={[0.028, 6, 6]} />
         <meshStandardMaterial color="#ffffaa" emissive="#ffff66" emissiveIntensity={3} />
       </mesh>
-      <pointLight ref={lightRef} color="#ff8833" intensity={1.6} distance={9} />
+      <pointLight ref={lightRef} color="#ff8833" intensity={4.5} distance={16} />
     </group>
   );
 }
@@ -448,7 +448,7 @@ function LanternLight({ x, z, seed }: { x: number; z: number; seed: number }) {
         <sphereGeometry args={[0.04, 6, 6]} />
         <meshStandardMaterial ref={glowRef} color="#ffcc44" emissive="#ffaa22" emissiveIntensity={1.5} />
       </mesh>
-      <pointLight ref={lightRef} color="#ffaa44" intensity={1.2} distance={10} />
+      <pointLight ref={lightRef} color="#ffaa44" intensity={3.5} distance={14} />
     </group>
   );
 }
@@ -476,7 +476,7 @@ function CandleLight({ x, z, seed }: { x: number; z: number; seed: number }) {
         <coneGeometry args={[0.018, 0.06, 5]} />
         <meshStandardMaterial ref={flameRef} color="#ffee88" emissive="#ffcc44" emissiveIntensity={1.5} transparent opacity={0.9} />
       </mesh>
-      <pointLight ref={lightRef} color="#ffcc55" intensity={0.5} distance={5} />
+      <pointLight ref={lightRef} color="#ffcc55" intensity={2.0} distance={8} />
     </group>
   );
 }
@@ -497,7 +497,7 @@ function LeakLight({ x, z, seed }: { x: number; z: number; seed: number }) {
         <sphereGeometry args={[0.025, 4, 4]} />
         <meshStandardMaterial color="#5599bb" emissive="#224466" emissiveIntensity={0.5} transparent opacity={0.7} />
       </mesh>
-      <pointLight ref={lightRef} color="#4488bb" intensity={0.35} distance={8} />
+      <pointLight ref={lightRef} color="#4488bb" intensity={1.5} distance={12} />
     </group>
   );
 }
@@ -519,7 +519,7 @@ function FlickerLight({ position, seed }: { position: [number, number, number]; 
         <boxGeometry args={[0.08, 0.08, 0.08]} />
         <meshStandardMaterial color="#330000" emissive="#cc2200" emissiveIntensity={0.5} />
       </mesh>
-      <pointLight ref={lightRef} color="#ff3300" intensity={0.7} distance={11} />
+      <pointLight ref={lightRef} color="#ff3300" intensity={3.0} distance={14} />
     </group>
   );
 }
@@ -976,29 +976,29 @@ export function GameScene({
 
   return (
     <>
-      <color attach="background" args={['#050203']} />
-      <fogExp2 attach="fog" args={['#080305', 0.038 + (floor - 1) * 0.002]} />
+      <color attach="background" args={['#1a0a0a']} />
+      <fogExp2 attach="fog" args={['#1a0808', 0.018 + (floor - 1) * 0.001]} />
 
-      {/* ── Ambient base — noticeably brighter ── */}
-      <ambientLight intensity={0.42} color="#2a0d0d" />
-      <hemisphereLight args={['#1e0808', '#050010', 0.22]} />
+      {/* ── Ambient base — BRIGHT so environment is always visible ── */}
+      <ambientLight intensity={2.2} color="#ffddcc" />
+      <hemisphereLight args={['#ffccaa', '#4422aa', 0.8]} />
 
-      {/* ── Wide, soft flashlight ── */}
+      {/* ── Wide, powerful flashlight ── */}
       <spotLight
         ref={spotRef}
-        intensity={4.5}
-        angle={0.88}
-        penumbra={0.92}
-        distance={40}
-        color="#fff5e4"
+        intensity={12}
+        angle={0.95}
+        penumbra={0.85}
+        distance={55}
+        color="#ffffff"
         target={spotTarget.current}
         castShadow={false}
       />
       <primitive object={spotTarget.current} />
 
-      {/* ── Static overhead fill grid (dim neutral white, no flicker) ── */}
+      {/* ── Static overhead fill grid — bright warm white ── */}
       {overheadPositions.map((p, i) => (
-        <pointLight key={`oh-${i}`} position={[p.x, WALL_H - 0.08, p.z]} color="#cce0ff" intensity={0.25} distance={9} />
+        <pointLight key={`oh-${i}`} position={[p.x, WALL_H - 0.08, p.z]} color="#ffeecc" intensity={1.8} distance={16} />
       ))}
 
       <PointerLockControls ref={controlsRef as React.RefObject<never>} />
@@ -1009,13 +1009,13 @@ export function GameScene({
       {/* ── Floor ── */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[maze.width * CELL / 2, 0, maze.height * CELL / 2]}>
         <planeGeometry args={[maze.width * CELL + 14, maze.height * CELL + 14]} />
-        <meshStandardMaterial map={floorTex} color="#ccaaaa" roughness={0.9} metalness={0.08} />
+        <meshStandardMaterial map={floorTex} color="#ffffff" roughness={0.88} metalness={0.08} />
       </mesh>
 
       {/* ── Ceiling ── */}
       <mesh rotation={[Math.PI / 2, 0, 0]} position={[maze.width * CELL / 2, WALL_H, maze.height * CELL / 2]}>
         <planeGeometry args={[maze.width * CELL + 14, maze.height * CELL + 14]} />
-        <meshStandardMaterial map={ceilTex} color="#c0a8a8" roughness={0.98} />
+        <meshStandardMaterial map={ceilTex} color="#ffffff" roughness={0.95} />
       </mesh>
 
       {/* ── Wall torches ── */}

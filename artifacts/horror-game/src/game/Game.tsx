@@ -139,7 +139,7 @@ export default function Game() {
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
           camera={{ fov: 80, near: 0.03, far: 120 }}
           dpr={[1, 1.5]}
-          gl={{ antialias: true }}
+          gl={{ antialias: true, toneMapping: 0, toneMappingExposure: 1 }}
         >
           <GameScene
             maze={maze}
