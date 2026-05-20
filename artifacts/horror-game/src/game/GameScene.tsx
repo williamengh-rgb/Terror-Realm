@@ -9,13 +9,285 @@ import { audioEngine } from './audio';
 const MAG_SIZE = 15;
 const RELOAD_TIME = 1.8;
 
-// Module-level key tracking (no re-renders)
 const keys: Record<string, boolean> = {};
 if (typeof window !== 'undefined') {
   window.addEventListener('keydown', e => { keys[e.code] = true; });
   window.addEventListener('keyup', e => { keys[e.code] = false; });
 }
 
+// ─── Seeded RNG ─────────────────────────────────────────────────────────────
+function seededRng(seed: number) {
+  let s = seed | 0;
+  return () => {
+    s = Math.imul(s ^ (s >>> 16), 0x45d9f3b);
+    s = Math.imul(s ^ (s >>> 11), 0xac4d1d);
+    s = (s ^ (s >>> 15)) >>> 0;
+    return s / 0x100000000;
+  };
+}
+
+// ─── Procedural Texture Generators ──────────────────────────────────────────
+function makeWallTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rng = seededRng(42);
+
+  // Base: dark damp stone
+  ctx.fillStyle = '#1a0c0c';
+  ctx.fillRect(0, 0, size, size);
+
+  // Stone block pattern (staggered rows)
+  const bw = 128, bh = 64;
+  for (let row = 0; row < size / bh; row++) {
+    for (let col = 0; col < size / bw + 1; col++) {
+      const ox = row % 2 === 0 ? 0 : bw / 2;
+      const bx = col * bw - ox;
+      const by = row * bh;
+      const v = Math.floor(rng() * 22);
+      const r = 16 + v, g = 8 + Math.floor(v / 2), b = 8 + Math.floor(v / 2);
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(bx + 2, by + 2, bw - 4, bh - 4);
+    }
+  }
+
+  // Mortar / grout lines
+  ctx.fillStyle = '#080303';
+  for (let row = 0; row <= size / bh; row++) ctx.fillRect(0, row * bh, size, 2);
+  for (let row = 0; row < size / bh; row++) {
+    const ox = row % 2 === 0 ? 0 : bw / 2;
+    for (let col = 0; col <= size / bw + 1; col++) {
+      const bx = col * bw - ox;
+      ctx.fillRect(bx, row * bh, 2, bh);
+    }
+  }
+
+  // Mold blotches (dark green/teal stains)
+  for (let i = 0; i < 14; i++) {
+    const sx = rng() * size, sy = rng() * size;
+    const sr = 18 + rng() * 55;
+    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+    const isGreen = rng() > 0.4;
+    g.addColorStop(0, isGreen ? 'rgba(4,16,4,0.75)' : 'rgba(4,4,18,0.55)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, sr * (0.4 + rng() * 0.9), sr * (0.3 + rng() * 0.7), rng() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Water damage streaks (vertical, rust/blood color)
+  for (let r = 0; r < 6; r++) {
+    const rx = rng() * size;
+    const startY = rng() * size * 0.4;
+    const alpha = 0.25 + rng() * 0.35;
+    const isRust = rng() > 0.5;
+    ctx.strokeStyle = isRust ? `rgba(60,10,4,${alpha})` : `rgba(15,20,25,${alpha})`;
+    ctx.lineWidth = 1.5 + rng() * 3;
+    ctx.beginPath();
+    ctx.moveTo(rx, startY);
+    let lx = rx;
+    for (let sy = startY; sy < size; sy += 16) {
+      lx += (rng() - 0.5) * 8;
+      ctx.lineTo(lx, sy);
+    }
+    ctx.stroke();
+  }
+
+  // Cracks
+  for (let c = 0; c < 10; c++) {
+    const cx = rng() * size, cy = rng() * size;
+    ctx.strokeStyle = `rgba(0,0,0,${0.35 + rng() * 0.45})`;
+    ctx.lineWidth = 0.7 + rng() * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    let lx = cx, ly = cy;
+    for (let s = 0; s < 7; s++) {
+      lx += (rng() - 0.5) * 45;
+      ly += (rng() - 0.2) * 28;
+      ctx.lineTo(lx, ly);
+    }
+    ctx.stroke();
+  }
+
+  // Peeling paint / scratches (lighter lines)
+  for (let s = 0; s < 6; s++) {
+    const sx = rng() * size, sy = rng() * size;
+    ctx.strokeStyle = `rgba(50,20,20,${0.2 + rng() * 0.2})`;
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + (rng() - 0.5) * 80, sy + (rng() - 0.3) * 40);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1.5, 1.2);
+  return tex;
+}
+
+function makeWallRoughnessTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rng = seededRng(99);
+
+  // Base: mostly rough
+  ctx.fillStyle = '#c8c8c8';
+  ctx.fillRect(0, 0, size, size);
+
+  // Wet patches (smoother = darker in roughness map)
+  for (let i = 0; i < 10; i++) {
+    const sx = rng() * size, sy = rng() * size, sr = 15 + rng() * 35;
+    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+    g.addColorStop(0, 'rgba(30,30,30,0.7)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, sr * (0.5 + rng() * 0.8), sr, rng() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1.5, 1.2);
+  return tex;
+}
+
+function makeFloorTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rng = seededRng(77);
+
+  // Base: grimy dark concrete
+  ctx.fillStyle = '#100608';
+  ctx.fillRect(0, 0, size, size);
+
+  // Tile grid (larger tiles)
+  const tw = 128;
+  for (let row = 0; row < size / tw; row++) {
+    for (let col = 0; col < size / tw; col++) {
+      const v = Math.floor(rng() * 18);
+      ctx.fillStyle = `rgb(${10 + v},${5 + Math.floor(v / 2)},${5 + Math.floor(v / 2)})`;
+      ctx.fillRect(col * tw + 2, row * tw + 2, tw - 4, tw - 4);
+    }
+  }
+
+  // Grout
+  ctx.fillStyle = '#050203';
+  for (let i = 0; i <= size / tw; i++) {
+    ctx.fillRect(i * tw, 0, 2, size);
+    ctx.fillRect(0, i * tw, size, 2);
+  }
+
+  // Puddles / wet patches
+  for (let i = 0; i < 8; i++) {
+    const sx = rng() * size, sy = rng() * size, sr = 12 + rng() * 40;
+    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+    g.addColorStop(0, 'rgba(5,8,12,0.85)');
+    g.addColorStop(0.6, 'rgba(4,5,9,0.4)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, sr * (0.8 + rng() * 0.5), sr * (0.3 + rng() * 0.5), rng() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Grime/dirt accumulation (edge darkening)
+  for (let i = 0; i < 20; i++) {
+    const sx = rng() * size, sy = rng() * size, sr = 10 + rng() * 25;
+    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+    g.addColorStop(0, `rgba(0,0,0,${0.3 + rng() * 0.4})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+  }
+
+  // Cracks
+  for (let c = 0; c < 8; c++) {
+    const cx = rng() * size, cy = rng() * size;
+    ctx.strokeStyle = `rgba(0,0,0,${0.4 + rng() * 0.4})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    let lx = cx, ly = cy;
+    for (let s = 0; s < 6; s++) {
+      lx += (rng() - 0.5) * 50;
+      ly += (rng() - 0.5) * 50;
+      ctx.lineTo(lx, ly);
+    }
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  return tex;
+}
+
+function makeCeilingTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rng = seededRng(13);
+
+  ctx.fillStyle = '#0c0508';
+  ctx.fillRect(0, 0, size, size);
+
+  // Rough concrete variation
+  for (let x = 0; x < size; x += 8) {
+    for (let y = 0; y < size; y += 8) {
+      const v = Math.floor(rng() * 12);
+      ctx.fillStyle = `rgba(${v},${Math.floor(v/2)},${Math.floor(v/2)},0.5)`;
+      ctx.fillRect(x, y, 8, 8);
+    }
+  }
+
+  // Water stains from above
+  for (let i = 0; i < 10; i++) {
+    const sx = rng() * size, sy = rng() * size * 0.3, sr = 20 + rng() * 60;
+    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+    g.addColorStop(0, 'rgba(3,8,12,0.7)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+  }
+
+  // Hanging mold patches
+  for (let i = 0; i < 8; i++) {
+    const sx = rng() * size, sy = rng() * size;
+    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, 25 + rng() * 40);
+    g.addColorStop(0, 'rgba(4,12,4,0.65)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, 20 + rng() * 35, 15 + rng() * 25, rng() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  return tex;
+}
+
+// ─── Lazy texture singletons ─────────────────────────────────────────────────
+let _wallTex: THREE.CanvasTexture | null = null;
+let _wallRoughTex: THREE.CanvasTexture | null = null;
+let _floorTex: THREE.CanvasTexture | null = null;
+let _ceilTex: THREE.CanvasTexture | null = null;
+function getWallTex()      { return _wallTex      || (_wallTex      = makeWallTexture()); }
+function getWallRoughTex() { return _wallRoughTex || (_wallRoughTex = makeWallRoughnessTexture()); }
+function getFloorTex()     { return _floorTex     || (_floorTex     = makeFloorTexture()); }
+function getCeilTex()      { return _ceilTex      || (_ceilTex      = makeCeilingTexture()); }
+
+// ─── Types ───────────────────────────────────────────────────────────────────
 interface GameSceneProps {
   maze: MazeData;
   floor: number;
@@ -54,10 +326,13 @@ function createMonsters(maze: MazeData, floor: number): MonsterState[] {
   });
 }
 
-// ─── Sub-components ────────────────────────────────────────────────────────
+// ─── Sub-components ───────────────────────────────────────────────────────────
 
 function WallMesh({ maze }: { maze: MazeData }) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
+  const wallTex      = useMemo(getWallTex, []);
+  const wallRoughTex = useMemo(getWallRoughTex, []);
+
   useEffect(() => {
     const mesh = meshRef.current;
     if (!mesh) return;
@@ -78,22 +353,175 @@ function WallMesh({ maze }: { maze: MazeData }) {
       args={[undefined, undefined, maze.wallBoxes.length]}
     >
       <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial color="#2a1010" roughness={0.92} metalness={0.08} />
+      <meshStandardMaterial
+        map={wallTex}
+        roughnessMap={wallRoughTex}
+        color="#c8a8a8"
+        roughness={0.88}
+        metalness={0.06}
+      />
     </instancedMesh>
   );
 }
 
+// Torch: glowing bracket + flame + warm flickering light
+function TorchLight({ x, z, seed }: { x: number; z: number; seed: number }) {
+  const lightRef  = useRef<THREE.PointLight>(null);
+  const flameRef  = useRef<THREE.MeshStandardMaterial>(null);
+  const offset    = seed * 53.7;
+  useFrame(({ clock }) => {
+    const t   = clock.elapsedTime + offset;
+    const fl  = Math.sin(t * 11.3) * Math.sin(t * 7.1) * Math.sin(t * 23.9);
+    const base = 1.6 + Math.sin(t * 1.1) * 0.2;
+    if (lightRef.current)  lightRef.current.intensity = Math.max(0.3, base + fl * 0.5);
+    if (flameRef.current)  flameRef.current.emissiveIntensity = 1.5 + fl * 0.8;
+  });
+
+  const wallY = WALL_H * 0.65;
+  return (
+    <group position={[x, wallY, z]}>
+      {/* Bracket */}
+      <mesh position={[0, 0, 0]}>
+        <boxGeometry args={[0.08, 0.12, 0.08]} />
+        <meshStandardMaterial color="#2a1a08" roughness={0.8} metalness={0.5} />
+      </mesh>
+      {/* Torch stick */}
+      <mesh position={[0, -0.1, 0]}>
+        <cylinderGeometry args={[0.025, 0.035, 0.28, 6]} />
+        <meshStandardMaterial color="#3a2208" roughness={0.9} />
+      </mesh>
+      {/* Flame */}
+      <mesh position={[0, 0.09, 0]}>
+        <coneGeometry args={[0.04, 0.14, 6]} />
+        <meshStandardMaterial
+          ref={flameRef}
+          color="#ff7700"
+          emissive="#ff5500"
+          emissiveIntensity={2}
+          roughness={0.1}
+          transparent
+          opacity={0.92}
+        />
+      </mesh>
+      {/* Flame core */}
+      <mesh position={[0, 0.12, 0]}>
+        <sphereGeometry args={[0.028, 6, 6]} />
+        <meshStandardMaterial color="#ffffaa" emissive="#ffff66" emissiveIntensity={3} />
+      </mesh>
+      <pointLight ref={lightRef} color="#ff8833" intensity={1.6} distance={9} />
+    </group>
+  );
+}
+
+// Lantern: hanging cage + warm amber light
+function LanternLight({ x, z, seed }: { x: number; z: number; seed: number }) {
+  const lightRef  = useRef<THREE.PointLight>(null);
+  const glowRef   = useRef<THREE.MeshStandardMaterial>(null);
+  const offset    = seed * 41.3;
+  useFrame(({ clock }) => {
+    const t  = clock.elapsedTime + offset;
+    const fl = Math.sin(t * 9.1) * Math.sin(t * 5.3) * Math.sin(t * 17.7);
+    if (lightRef.current)  lightRef.current.intensity = Math.max(0.2, 1.2 + fl * 0.45);
+    if (glowRef.current)   glowRef.current.emissiveIntensity = 1.2 + fl * 0.6;
+  });
+
+  const hangY = WALL_H - 0.45;
+  return (
+    <group position={[x, hangY, z]}>
+      {/* Chain */}
+      <mesh position={[0, 0.28, 0]}>
+        <cylinderGeometry args={[0.012, 0.012, 0.5, 4]} />
+        <meshStandardMaterial color="#333333" roughness={0.6} metalness={0.7} />
+      </mesh>
+      {/* Cage top */}
+      <mesh position={[0, 0.06, 0]}>
+        <cylinderGeometry args={[0.085, 0.07, 0.06, 6]} />
+        <meshStandardMaterial color="#2a2a2a" roughness={0.5} metalness={0.8} />
+      </mesh>
+      {/* Cage body */}
+      <mesh position={[0, -0.06, 0]}>
+        <cylinderGeometry args={[0.065, 0.065, 0.14, 6, 1, true]} />
+        <meshStandardMaterial color="#1a1a1a" roughness={0.6} metalness={0.8} wireframe />
+      </mesh>
+      {/* Flame glow */}
+      <mesh position={[0, -0.04, 0]}>
+        <sphereGeometry args={[0.04, 6, 6]} />
+        <meshStandardMaterial ref={glowRef} color="#ffcc44" emissive="#ffaa22" emissiveIntensity={1.5} />
+      </mesh>
+      <pointLight ref={lightRef} color="#ffaa44" intensity={1.2} distance={10} />
+    </group>
+  );
+}
+
+// Candle: small floor candle + very soft warm glow
+function CandleLight({ x, z, seed }: { x: number; z: number; seed: number }) {
+  const lightRef = useRef<THREE.PointLight>(null);
+  const flameRef = useRef<THREE.MeshStandardMaterial>(null);
+  const offset   = seed * 29.1;
+  useFrame(({ clock }) => {
+    const t  = clock.elapsedTime + offset;
+    const fl = Math.sin(t * 14.1) * Math.sin(t * 8.7);
+    if (lightRef.current)  lightRef.current.intensity = Math.max(0.1, 0.5 + fl * 0.2);
+    if (flameRef.current)  flameRef.current.emissiveIntensity = 1.2 + fl * 0.5;
+  });
+  return (
+    <group position={[x, 0, z]}>
+      {/* Wax */}
+      <mesh position={[0, 0.05, 0]}>
+        <cylinderGeometry args={[0.03, 0.035, 0.1, 6]} />
+        <meshStandardMaterial color="#e8d8c0" roughness={0.7} />
+      </mesh>
+      {/* Wick flame */}
+      <mesh position={[0, 0.115, 0]}>
+        <coneGeometry args={[0.018, 0.06, 5]} />
+        <meshStandardMaterial ref={flameRef} color="#ffee88" emissive="#ffcc44" emissiveIntensity={1.5} transparent opacity={0.9} />
+      </mesh>
+      <pointLight ref={lightRef} color="#ffcc55" intensity={0.5} distance={5} />
+    </group>
+  );
+}
+
+// Cold overhead leak light (atmospheric)
+function LeakLight({ x, z, seed }: { x: number; z: number; seed: number }) {
+  const lightRef = useRef<THREE.PointLight>(null);
+  const offset   = seed * 71.3;
+  useFrame(({ clock }) => {
+    const t  = clock.elapsedTime + offset;
+    const fl = Math.sin(t * 3.3) * 0.15;
+    if (lightRef.current) lightRef.current.intensity = Math.max(0, 0.35 + fl);
+  });
+  return (
+    <group position={[x, WALL_H - 0.1, z]}>
+      {/* Water drip visual */}
+      <mesh position={[0, -0.04, 0]}>
+        <sphereGeometry args={[0.025, 4, 4]} />
+        <meshStandardMaterial color="#5599bb" emissive="#224466" emissiveIntensity={0.5} transparent opacity={0.7} />
+      </mesh>
+      <pointLight ref={lightRef} color="#4488bb" intensity={0.35} distance={8} />
+    </group>
+  );
+}
+
+// Flicker danger light (existing style, improved)
 function FlickerLight({ position, seed }: { position: [number, number, number]; seed: number }) {
   const lightRef = useRef<THREE.PointLight>(null);
-  const offset = seed * 137.5;
+  const offset   = seed * 137.5;
   useFrame(({ clock }) => {
     if (!lightRef.current) return;
-    const t = clock.elapsedTime + offset;
+    const t       = clock.elapsedTime + offset;
     const flicker = Math.sin(t * 17.3) * Math.sin(t * 6.7) * Math.sin(t * 31.1);
-    const base = 0.6 + Math.sin(t * 0.7) * 0.15;
-    lightRef.current.intensity = Math.max(0, base + flicker * 0.45);
+    const base    = 0.7 + Math.sin(t * 0.8) * 0.15;
+    lightRef.current.intensity = Math.max(0, base + flicker * 0.5);
   });
-  return <pointLight ref={lightRef} position={position} color="#ff3300" intensity={0.6} distance={9} />;
+  return (
+    <group position={position}>
+      <mesh>
+        <boxGeometry args={[0.08, 0.08, 0.08]} />
+        <meshStandardMaterial color="#330000" emissive="#cc2200" emissiveIntensity={0.5} />
+      </mesh>
+      <pointLight ref={lightRef} color="#ff3300" intensity={0.7} distance={11} />
+    </group>
+  );
 }
 
 function StaircaseMarker({ position }: { position: [number, number, number] }) {
@@ -134,7 +562,7 @@ function PickupMesh({ pickup, index, visible }: { pickup: { x: number; z: number
     <group ref={groupRef} position={[pickup.x, 0.5, pickup.z]}>
       <mesh>
         <boxGeometry args={[0.35, 0.35, 0.35]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.7} roughness={0.2} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.8} roughness={0.2} />
       </mesh>
       <pointLight color={color} intensity={2} distance={5} />
     </group>
@@ -142,53 +570,56 @@ function PickupMesh({ pickup, index, visible }: { pickup: { x: number; z: number
 }
 
 function MonsterMesh({ monster, meshRef }: { monster: MonsterState; meshRef: (el: THREE.Group | null) => void }) {
-  const colors: Record<MonsterType, string>   = { weak: '#cc0000', medium: '#ff5500', hard: '#110011' };
-  const emissives: Record<MonsterType, string> = { weak: '#880000', medium: '#bb3300', hard: '#330033' };
+  const colors: Record<MonsterType, string>    = { weak: '#cc0000', medium: '#ff5500', hard: '#1a0022' };
+  const emissives: Record<MonsterType, string> = { weak: '#990000', medium: '#cc3300', hard: '#440033' };
   const heights: Record<MonsterType, number>   = { weak: 1.2,  medium: 1.8,  hard: 2.6  };
   const widths: Record<MonsterType, number>    = { weak: 0.5,  medium: 0.7,  hard: 1.1  };
+  const glows: Record<MonsterType, string>     = { weak: '#660000', medium: '#882200', hard: '#550044' };
   const h = heights[monster.type];
   const w = widths[monster.type];
   return (
     <group ref={meshRef} position={[monster.x, 0, monster.z]}>
+      {/* Body */}
       <mesh position={[0, h * 0.5, 0]}>
         <boxGeometry args={[w, h * 0.6, w * 0.6]} />
-        <meshStandardMaterial color={colors[monster.type]} emissive={emissives[monster.type]} emissiveIntensity={0.4} roughness={0.8} />
+        <meshStandardMaterial color={colors[monster.type]} emissive={emissives[monster.type]} emissiveIntensity={0.55} roughness={0.75} />
       </mesh>
+      {/* Head */}
       <mesh position={[0, h * 0.88, 0]}>
         <sphereGeometry args={[w * 0.45, 8, 8]} />
-        <meshStandardMaterial color={colors[monster.type]} emissive={emissives[monster.type]} emissiveIntensity={0.6} roughness={0.7} />
+        <meshStandardMaterial color={colors[monster.type]} emissive={emissives[monster.type]} emissiveIntensity={0.7} roughness={0.65} />
       </mesh>
+      {/* Eyes – bright red, always visible */}
       <mesh position={[w * 0.18, h * 0.9, w * 0.38]}>
-        <sphereGeometry args={[0.07, 6, 6]} />
-        <meshStandardMaterial color="#ff0000" emissive="#ff0000" emissiveIntensity={3} />
+        <sphereGeometry args={[0.075, 6, 6]} />
+        <meshStandardMaterial color="#ff0000" emissive="#ff0000" emissiveIntensity={4} />
       </mesh>
       <mesh position={[-w * 0.18, h * 0.9, w * 0.38]}>
-        <sphereGeometry args={[0.07, 6, 6]} />
-        <meshStandardMaterial color="#ff0000" emissive="#ff0000" emissiveIntensity={3} />
+        <sphereGeometry args={[0.075, 6, 6]} />
+        <meshStandardMaterial color="#ff0000" emissive="#ff0000" emissiveIntensity={4} />
       </mesh>
-      <mesh position={[w * 0.6, h * 0.5, 0]} rotation={[0, 0, 0.4]}>
+      {/* Arms */}
+      <mesh position={[w * 0.62, h * 0.5, 0]} rotation={[0, 0, 0.45]}>
         <boxGeometry args={[w * 0.25, h * 0.5, w * 0.25]} />
-        <meshStandardMaterial color={colors[monster.type]} emissive={emissives[monster.type]} emissiveIntensity={0.3} roughness={0.9} />
+        <meshStandardMaterial color={colors[monster.type]} emissive={emissives[monster.type]} emissiveIntensity={0.35} roughness={0.85} />
       </mesh>
-      <mesh position={[-w * 0.6, h * 0.5, 0]} rotation={[0, 0, -0.4]}>
+      <mesh position={[-w * 0.62, h * 0.5, 0]} rotation={[0, 0, -0.45]}>
         <boxGeometry args={[w * 0.25, h * 0.5, w * 0.25]} />
-        <meshStandardMaterial color={colors[monster.type]} emissive={emissives[monster.type]} emissiveIntensity={0.3} roughness={0.9} />
+        <meshStandardMaterial color={colors[monster.type]} emissive={emissives[monster.type]} emissiveIntensity={0.35} roughness={0.85} />
       </mesh>
-      {monster.type === 'hard' && <pointLight color="#660066" intensity={2} distance={6} />}
+      {/* Aura light so monsters are visible in dark areas */}
+      <pointLight color={glows[monster.type]} intensity={monster.type === 'hard' ? 2.5 : 1.2} distance={monster.type === 'hard' ? 6 : 4} />
     </group>
   );
 }
 
-// ─── Weapon View Model ──────────────────────────────────────────────────────
-// Positioned each frame relative to camera; depthTest=false so it never clips.
+// ─── Weapon View Model ────────────────────────────────────────────────────────
 function WeaponViewModel({
-  isReloadingRef,
-  bobPhaseRef,
-  shootFlashRef,
+  isReloadingRef, bobPhaseRef, shootFlashRef,
 }: {
   isReloadingRef: React.MutableRefObject<boolean>;
-  bobPhaseRef: React.MutableRefObject<number>;
-  shootFlashRef: React.MutableRefObject<number>;
+  bobPhaseRef:    React.MutableRefObject<number>;
+  shootFlashRef:  React.MutableRefObject<number>;
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const { camera } = useThree();
@@ -199,24 +630,15 @@ function WeaponViewModel({
     const g = groupRef.current;
     if (!g) return;
     const t = clock.elapsedTime;
-
-    // Idle sway
     const idleX = Math.sin(t * 0.9) * 0.003;
     const idleY = Math.cos(t * 1.3) * 0.002;
-
-    // Head-bob sync
-    const bobY = Math.sin(bobPhaseRef.current) * 0.012;
-    const bobX = Math.cos(bobPhaseRef.current * 0.5) * 0.006;
-
-    // Reload drop + tilt
-    const reloadDrop  = isReloadingRef.current ? Math.sin(t * 3) * 0.04 + 0.035 : 0;
-    const reloadTilt  = isReloadingRef.current ? 0.35 : 0;
-
-    // Shoot recoil
-    const recoil = shootFlashRef.current * 0.06;
+    const bobY  = Math.sin(bobPhaseRef.current) * 0.012;
+    const bobX  = Math.cos(bobPhaseRef.current * 0.5) * 0.006;
+    const reloadDrop = isReloadingRef.current ? Math.sin(t * 3) * 0.04 + 0.035 : 0;
+    const reloadTilt = isReloadingRef.current ? 0.35 : 0;
+    const recoil     = shootFlashRef.current * 0.06;
     shootFlashRef.current = Math.max(0, shootFlashRef.current - 0.15);
 
-    // Local offset: right=0.28, down=-0.24, forward=-0.55
     _v.set(0.28 + bobX + idleX, -0.24 + bobY + idleY - reloadDrop + recoil, -0.55);
     _v.applyQuaternion(camera.quaternion);
     g.position.copy(camera.position).add(_v);
@@ -229,117 +651,103 @@ function WeaponViewModel({
     g.quaternion.copy(_q);
   });
 
-  const gunMat = { color: '#2a2a2a', roughness: 0.4, metalness: 0.8, depthTest: false };
+  const gunMat  = { color: '#2a2a2a', roughness: 0.4, metalness: 0.8, depthTest: false };
   const gripMat = { color: '#1a1008', roughness: 0.85, metalness: 0.1, depthTest: false };
 
   return (
     <group ref={groupRef} renderOrder={999} frustumCulled={false}>
-      {/* Slide / upper */}
-      <mesh position={[0, 0.018, 0.05]} renderOrder={999}>
-        <boxGeometry args={[0.048, 0.048, 0.22]} />
-        <meshStandardMaterial {...gunMat} />
-      </mesh>
-      {/* Barrel extension */}
-      <mesh position={[0, 0.018, 0.19]} renderOrder={999}>
-        <boxGeometry args={[0.026, 0.026, 0.08]} />
-        <meshStandardMaterial {...gunMat} />
-      </mesh>
-      {/* Frame */}
-      <mesh position={[0, -0.006, 0.03]} renderOrder={999}>
-        <boxGeometry args={[0.044, 0.04, 0.18]} />
-        <meshStandardMaterial {...gunMat} />
-      </mesh>
-      {/* Grip */}
-      <mesh position={[0, -0.075, -0.05]} renderOrder={999}>
-        <boxGeometry args={[0.038, 0.1, 0.07]} />
-        <meshStandardMaterial {...gripMat} />
-      </mesh>
-      {/* Trigger guard */}
-      <mesh position={[0, -0.036, 0.005]} renderOrder={999}>
-        <boxGeometry args={[0.034, 0.018, 0.05]} />
-        <meshStandardMaterial {...gripMat} />
-      </mesh>
-      {/* Hand / fist */}
-      <mesh position={[0, -0.085, -0.02]} renderOrder={999}>
-        <boxGeometry args={[0.075, 0.07, 0.1]} />
-        <meshStandardMaterial color="#c8a882" roughness={0.9} metalness={0} depthTest={false} />
-      </mesh>
-      {/* Iron sight front */}
-      <mesh position={[0, 0.047, 0.17]} renderOrder={999}>
-        <boxGeometry args={[0.006, 0.014, 0.006]} />
-        <meshStandardMaterial color="#111" roughness={0.3} metalness={0.9} depthTest={false} />
-      </mesh>
+      <mesh position={[0, 0.018, 0.05]}  renderOrder={999}><boxGeometry args={[0.048, 0.048, 0.22]} /><meshStandardMaterial {...gunMat} /></mesh>
+      <mesh position={[0, 0.018, 0.19]}  renderOrder={999}><boxGeometry args={[0.026, 0.026, 0.08]} /><meshStandardMaterial {...gunMat} /></mesh>
+      <mesh position={[0, -0.006, 0.03]} renderOrder={999}><boxGeometry args={[0.044, 0.04, 0.18]}  /><meshStandardMaterial {...gunMat} /></mesh>
+      <mesh position={[0, -0.075, -0.05]} renderOrder={999}><boxGeometry args={[0.038, 0.1, 0.07]}  /><meshStandardMaterial {...gripMat} /></mesh>
+      <mesh position={[0, -0.036, 0.005]} renderOrder={999}><boxGeometry args={[0.034, 0.018, 0.05]} /><meshStandardMaterial {...gripMat} /></mesh>
+      <mesh position={[0, -0.085, -0.02]} renderOrder={999}><boxGeometry args={[0.075, 0.07, 0.1]}   /><meshStandardMaterial color="#c8a882" roughness={0.9} metalness={0} depthTest={false} /></mesh>
+      <mesh position={[0, 0.047, 0.17]}   renderOrder={999}><boxGeometry args={[0.006, 0.014, 0.006]} /><meshStandardMaterial color="#111" roughness={0.3} metalness={0.9} depthTest={false} /></mesh>
     </group>
   );
 }
 
-// ─── Main Scene ─────────────────────────────────────────────────────────────
-
+// ─── Main Scene ───────────────────────────────────────────────────────────────
 export function GameScene({
   maze, floor, gamePhase,
   onHealthChange, onAmmoChange, onStaminaChange,
   onKill, onDescend, onPickup, onJumpScare, onLockChange, onReloadChange,
 }: GameSceneProps) {
-  const { camera } = useThree();
+  const { camera }  = useThree();
   const controlsRef = useRef<{ isLocked: boolean } & THREE.EventDispatcher>(null);
   const spotRef     = useRef<THREE.SpotLight>(null);
   const spotTarget  = useRef(new THREE.Object3D());
 
-  // ── Player state refs ──
-  const healthRef          = useRef(100);
-  const magRef             = useRef(MAG_SIZE); // bullets in current mag
-  const staminaRef         = useRef(100);
-  const isLockedRef        = useRef(false);
-  const isReloadingRef     = useRef(false);
-  const reloadTimerRef     = useRef(0);
-  const shakeRef           = useRef(0);
-  const bobPhaseRef        = useRef(0);
-  const shootFlashRef      = useRef(0);
-  const jumpScareCDRef     = useRef(10);
-  const footstepTimerRef   = useRef(0);
-  const heartbeatTimerRef  = useRef(0);
-  const descendedRef       = useRef(false);
-  const baseCamYRef        = useRef(1.7);  // separate from bob offset
+  const healthRef         = useRef(100);
+  const magRef            = useRef(MAG_SIZE);
+  const staminaRef        = useRef(100);
+  const isLockedRef       = useRef(false);
+  const isReloadingRef    = useRef(false);
+  const reloadTimerRef    = useRef(0);
+  const shakeRef          = useRef(0);
+  const bobPhaseRef       = useRef(0);
+  const shootFlashRef     = useRef(0);
+  const jumpScareCDRef    = useRef(10);
+  const footstepTimerRef  = useRef(0);
+  const heartbeatTimerRef = useRef(0);
+  const descendedRef      = useRef(false);
+  const baseCamYRef       = useRef(1.7);
+  const velRef            = useRef(new THREE.Vector3());
 
-  // ── Velocity for smooth movement ──
-  const velRef = useRef(new THREE.Vector3());
-
-  // ── Pickups ──
   const collectedRef    = useRef(new Set<number>());
   const pickupVisRef    = useRef<boolean[]>([]);
-
-  // ── Monsters ──
   const monsterMeshRefs = useRef<(THREE.Group | null)[]>([]);
   const monsters        = useMemo(() => createMonsters(maze, floor), [maze, floor]);
 
-  // ── Reset on new maze ──
+  // ── Distribute light positions from maze data ──
+  const torchPositions   = useMemo(() => maze.flickerLightPositions.filter((_, i) => i % 3 === 0).slice(0, 12), [maze]);
+  const lanternPositions = useMemo(() => maze.flickerLightPositions.filter((_, i) => i % 3 === 1).slice(0, 8),  [maze]);
+  const candlePositions  = useMemo(() => maze.flickerLightPositions.filter((_, i) => i % 3 === 2).slice(0, 8),  [maze]);
+  // Cold leak lights at corridor intersections
+  const leakPositions    = useMemo(() => {
+    const rng = seededRng(maze.width * 7 + maze.height);
+    return Array.from({ length: 6 }, () => ({
+      x: rng() * maze.width  * CELL,
+      z: rng() * maze.height * CELL,
+    }));
+  }, [maze]);
+  // Static overhead fill lights on a grid (no flicker)
+  const overheadPositions = useMemo(() => {
+    const positions: { x: number; z: number }[] = [];
+    const spacing = CELL * 3;
+    for (let c = 1; c < maze.width; c += 3) {
+      for (let r = 1; r < maze.height; r += 3) {
+        positions.push({ x: c * CELL + CELL / 2, z: r * CELL + CELL / 2 });
+      }
+    }
+    return positions.slice(0, 20);
+  }, [maze]);
+
   useEffect(() => {
-    healthRef.current        = 100;
-    magRef.current           = MAG_SIZE;
-    staminaRef.current       = 100;
-    shakeRef.current         = 0;
-    isReloadingRef.current   = false;
-    reloadTimerRef.current   = 0;
-    descendedRef.current     = false;
-    bobPhaseRef.current      = 0;
+    healthRef.current       = 100;
+    magRef.current          = MAG_SIZE;
+    staminaRef.current      = 100;
+    shakeRef.current        = 0;
+    isReloadingRef.current  = false;
+    reloadTimerRef.current  = 0;
+    descendedRef.current    = false;
+    bobPhaseRef.current     = 0;
     velRef.current.set(0, 0, 0);
-    collectedRef.current     = new Set();
-    pickupVisRef.current     = maze.pickups.map(() => true);
-    monsterMeshRefs.current  = [];
+    collectedRef.current    = new Set();
+    pickupVisRef.current    = maze.pickups.map(() => true);
+    monsterMeshRefs.current = [];
     onHealthChange(100);
     onAmmoChange(MAG_SIZE);
     onStaminaChange(100);
     onReloadChange(false);
   }, [maze, onHealthChange, onAmmoChange, onStaminaChange, onReloadChange]);
 
-  // ── Camera start position ──
   useEffect(() => {
     camera.position.set(maze.playerStart.x, 1.7, maze.playerStart.z);
     baseCamYRef.current = 1.7;
     camera.rotation.set(0, 0, 0);
   }, [maze, camera]);
 
-  // ── Pointer lock events ──
   useEffect(() => {
     const ctrl = controlsRef.current as unknown as THREE.EventDispatcher & { isLocked: boolean };
     if (!ctrl) return;
@@ -350,16 +758,14 @@ export function GameScene({
     return () => { ctrl.removeEventListener('lock', onLock); ctrl.removeEventListener('unlock', onUnlock); };
   }, [onLockChange]);
 
-  // ── Reload helper ──
   const startReload = () => {
     if (isReloadingRef.current || magRef.current === MAG_SIZE) return;
-    isReloadingRef.current  = true;
-    reloadTimerRef.current  = RELOAD_TIME;
+    isReloadingRef.current = true;
+    reloadTimerRef.current = RELOAD_TIME;
     onReloadChange(true);
     audioEngine.playEmptyClick();
   };
 
-  // ── Key: R to reload ──
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'KeyR' && gamePhase === 'playing' && isLockedRef.current) startReload();
@@ -368,22 +774,18 @@ export function GameScene({
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  // ── Shoot ──
   useEffect(() => {
     const handleMouseDown = (e: MouseEvent) => {
       if (!isLockedRef.current || e.button !== 0 || gamePhase !== 'playing') return;
       if (isReloadingRef.current) return;
       if (magRef.current <= 0) { startReload(); return; }
-
       magRef.current--;
       onAmmoChange(magRef.current);
       audioEngine.playGunshot();
       shakeRef.current    = 0.5;
       shootFlashRef.current = 1;
-
       if (magRef.current === 0) startReload();
 
-      // Raycast
       const dir = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation as THREE.Euler).normalize();
       for (const m of monsters) {
         if (m.dead) continue;
@@ -404,13 +806,10 @@ export function GameScene({
     return () => window.removeEventListener('mousedown', handleMouseDown);
   }, [gamePhase, camera, monsters, onAmmoChange, onKill]);
 
-  // ── Main frame loop ──
   useFrame((_, delta) => {
     if (gamePhase !== 'playing') return;
-    const locked = isLockedRef.current;
-    const dt = Math.min(delta, 0.05); // clamp delta to avoid huge jumps
+    const dt = Math.min(delta, 0.05);
 
-    // ── Reload timer ──
     if (isReloadingRef.current) {
       reloadTimerRef.current -= dt;
       if (reloadTimerRef.current <= 0) {
@@ -421,40 +820,30 @@ export function GameScene({
       }
     }
 
-    if (!locked) return;
+    if (!isLockedRef.current) return;
 
-    // ── Movement ──
-    const fw  = (keys['KeyW'] || keys['ArrowUp'])    ? 1 : 0;
-    const bw  = (keys['KeyS'] || keys['ArrowDown'])  ? 1 : 0;
-    const lw  = (keys['KeyA'] || keys['ArrowLeft'])  ? 1 : 0;
-    const rw  = (keys['KeyD'] || keys['ArrowRight']) ? 1 : 0;
+    const fw       = (keys['KeyW'] || keys['ArrowUp'])    ? 1 : 0;
+    const bw       = (keys['KeyS'] || keys['ArrowDown'])  ? 1 : 0;
+    const lw       = (keys['KeyA'] || keys['ArrowLeft'])  ? 1 : 0;
+    const rw       = (keys['KeyD'] || keys['ArrowRight']) ? 1 : 0;
     const running  = (keys['ShiftLeft'] || keys['ShiftRight']) && staminaRef.current > 0;
     const crouching = keys['ControlLeft'] || keys['ControlRight'] || keys['KeyC'];
-    const moving = (fw || bw || lw || rw) as unknown as boolean;
+    const moving    = (fw || bw || lw || rw) as unknown as boolean;
 
-    // Stamina
     if (running && moving) staminaRef.current = Math.max(0, staminaRef.current - 25 * dt);
     else                   staminaRef.current = Math.min(100, staminaRef.current + 12 * dt);
     onStaminaChange(staminaRef.current);
 
-    // Target height (smooth crouch)
     const targetY = crouching ? 0.9 : 1.7;
     baseCamYRef.current += (targetY - baseCamYRef.current) * 12 * dt;
 
-    // Speed
     const speed = crouching ? 2.2 : running ? 7 : 4.5;
-
-    // Build desired velocity (camera-yaw-aligned)
-    const wish = new THREE.Vector3(rw - lw, 0, bw - fw);
+    const wish  = new THREE.Vector3(rw - lw, 0, bw - fw);
     if (wish.lengthSq() > 0) wish.normalize();
     wish.applyEuler(new THREE.Euler(0, camera.rotation.y, 0));
     wish.multiplyScalar(speed);
+    velRef.current.lerp(wish, Math.min(1, 18 * dt));
 
-    // Smooth velocity toward desired
-    const accel = 18;
-    velRef.current.lerp(wish, Math.min(1, accel * dt));
-
-    // Apply movement with wall sliding
     const dx = velRef.current.x * dt;
     const dz = velRef.current.z * dt;
     if (!hitWall(camera.position.x + dx, camera.position.z, maze.wallBoxes)) camera.position.x += dx;
@@ -462,52 +851,41 @@ export function GameScene({
     if (!hitWall(camera.position.x, camera.position.z + dz, maze.wallBoxes)) camera.position.z += dz;
     else velRef.current.z = 0;
 
-    // Head bob
     const bobSpeed = running ? 12 : 8;
     if (moving) {
-      bobPhaseRef.current += bobSpeed * dt;
+      bobPhaseRef.current  += bobSpeed * dt;
       footstepTimerRef.current -= dt;
       if (footstepTimerRef.current <= 0) {
         audioEngine.playFootstep();
         footstepTimerRef.current = running ? 0.28 : 0.45;
       }
     } else {
-      // Decay bob phase back toward nearest zero crossing
       bobPhaseRef.current *= 0.88;
     }
 
-    const bobAmp = crouching ? 0.012 : running ? 0.045 : 0.022;
+    const bobAmp    = crouching ? 0.012 : running ? 0.045 : 0.022;
     const bobOffset = Math.sin(bobPhaseRef.current) * bobAmp;
-
-    // Camera Y = base + bob
     camera.position.y = baseCamYRef.current + bobOffset;
 
-    // Camera shake (from hits)
     if (shakeRef.current > 0) {
       camera.position.x += (Math.random() - 0.5) * 0.055 * shakeRef.current;
       camera.position.z += (Math.random() - 0.5) * 0.055 * shakeRef.current;
       shakeRef.current   = Math.max(0, shakeRef.current - 3.5 * dt);
     }
 
-    // ── Update spotlight to follow camera ──
     if (spotRef.current) {
       spotRef.current.position.copy(camera.position);
       const ld = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation as THREE.Euler);
-      spotTarget.current.position.copy(camera.position).add(ld.multiplyScalar(18));
+      spotTarget.current.position.copy(camera.position).add(ld.multiplyScalar(22));
       spotTarget.current.updateMatrixWorld();
     }
 
-    // ── Staircase check ──
     if (!descendedRef.current) {
       const sdx = camera.position.x - maze.stairPos.x;
       const sdz = camera.position.z - maze.stairPos.z;
-      if (Math.sqrt(sdx * sdx + sdz * sdz) < 2.2) {
-        descendedRef.current = true;
-        onDescend();
-      }
+      if (sdx * sdx + sdz * sdz < 2.2 * 2.2) { descendedRef.current = true; onDescend(); }
     }
 
-    // ── Pickup check ──
     maze.pickups.forEach((p, i) => {
       if (collectedRef.current.has(i)) return;
       const dx2 = camera.position.x - p.x;
@@ -515,26 +893,18 @@ export function GameScene({
       if (dx2 * dx2 + dz2 * dz2 < 1.4 * 1.4) {
         collectedRef.current.add(i);
         pickupVisRef.current[i] = false;
-        if (p.type === 'health') {
-          healthRef.current = Math.min(100, healthRef.current + 25);
-          onHealthChange(healthRef.current);
-        }
+        if (p.type === 'health') { healthRef.current = Math.min(100, healthRef.current + 25); onHealthChange(healthRef.current); }
         audioEngine.playPickup();
         onPickup(p.type);
       }
     });
 
-    // ── Monster AI ──
     jumpScareCDRef.current    -= dt;
     heartbeatTimerRef.current -= dt;
 
     for (let i = 0; i < monsters.length; i++) {
       const m = monsters[i];
-      if (m.dead) {
-        const mesh = monsterMeshRefs.current[i];
-        if (mesh) mesh.visible = false;
-        continue;
-      }
+      if (m.dead) { const mesh = monsterMeshRefs.current[i]; if (mesh) mesh.visible = false; continue; }
       if (m.stunTime > 0) { m.stunTime -= dt; continue; }
 
       const dx3 = camera.position.x - m.x;
@@ -545,13 +915,13 @@ export function GameScene({
       if (dist < chaseRange)       m.aiState = 'chase';
       else if (dist > chaseRange + 6) m.aiState = 'patrol';
 
-      if (dist < 12 && heartbeatTimerRef.current <= 0) {
+      if (dist < 14 && heartbeatTimerRef.current <= 0) {
         audioEngine.playHeartbeat();
         heartbeatTimerRef.current = 2.5 - Math.min(1.5, dist * 0.08);
       }
 
       m.lastSoundTime -= dt;
-      if (dist < 20 && m.lastSoundTime <= 0 && Math.random() < 0.3) {
+      if (dist < 22 && m.lastSoundTime <= 0 && Math.random() < 0.3) {
         audioEngine.playMonsterGrowl();
         m.lastSoundTime = 4 + Math.random() * 6;
       }
@@ -579,11 +949,7 @@ export function GameScene({
       if (!hitWall(m.x, m.z + mz, maze.wallBoxes, mr)) m.z += mz;
 
       const mesh = monsterMeshRefs.current[i];
-      if (mesh) {
-        mesh.position.set(m.x, 0, m.z);
-        mesh.rotation.y = Math.atan2(dx3, dz3);
-        mesh.visible = true;
-      }
+      if (mesh) { mesh.position.set(m.x, 0, m.z); mesh.rotation.y = Math.atan2(dx3, dz3); mesh.visible = true; }
 
       if (dist < 1.9) {
         m.attackCooldown -= dt;
@@ -595,7 +961,6 @@ export function GameScene({
           audioEngine.playMonsterGrowl();
         }
       }
-
       if (dist < 4 && jumpScareCDRef.current <= 0 && m.aiState === 'chase') {
         jumpScareCDRef.current = 20;
         onJumpScare();
@@ -603,76 +968,85 @@ export function GameScene({
     }
   });
 
-  // ── Render ──
+  // ─── Textures ──────────────────────────────────────────────────────────────
+  const wallTex      = useMemo(getWallTex, []);
+  const wallRoughTex = useMemo(getWallRoughTex, []);
+  const floorTex     = useMemo(getFloorTex, []);
+  const ceilTex      = useMemo(getCeilTex, []);
+
   return (
     <>
-      <color attach="background" args={['#040103']} />
-      <fogExp2 attach="fog" args={['#060204', 0.055 + (floor - 1) * 0.002]} />
+      <color attach="background" args={['#050203']} />
+      <fogExp2 attach="fog" args={['#080305', 0.038 + (floor - 1) * 0.002]} />
 
-      {/* Ambient fill — enough to see, still oppressively dark */}
-      <ambientLight intensity={0.18} color="#2a0a0a" />
+      {/* ── Ambient base — noticeably brighter ── */}
+      <ambientLight intensity={0.42} color="#2a0d0d" />
+      <hemisphereLight args={['#1e0808', '#050010', 0.22]} />
 
-      {/* Hemisphere: warm ceiling / cool floor fill */}
-      <hemisphereLight args={['#1a0505', '#050010', 0.12]} />
-
-      {/* Flashlight spotlight — wide and smooth */}
+      {/* ── Wide, soft flashlight ── */}
       <spotLight
         ref={spotRef}
-        intensity={6}
-        angle={0.68}
-        penumbra={0.7}
-        distance={28}
-        color="#fff5e0"
+        intensity={4.5}
+        angle={0.88}
+        penumbra={0.92}
+        distance={40}
+        color="#fff5e4"
         target={spotTarget.current}
         castShadow={false}
       />
       <primitive object={spotTarget.current} />
 
-      <PointerLockControls ref={controlsRef as React.RefObject<never>} />
-
-      {/* World geometry */}
-      <WallMesh maze={maze} />
-
-      {/* Floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[maze.width * CELL / 2, 0, maze.height * CELL / 2]}>
-        <planeGeometry args={[maze.width * CELL + 14, maze.height * CELL + 14]} />
-        <meshStandardMaterial color="#120608" roughness={0.88} metalness={0.12} />
-      </mesh>
-
-      {/* Ceiling */}
-      <mesh rotation={[Math.PI / 2, 0, 0]} position={[maze.width * CELL / 2, WALL_H, maze.height * CELL / 2]}>
-        <planeGeometry args={[maze.width * CELL + 14, maze.height * CELL + 14]} />
-        <meshStandardMaterial color="#0d0305" roughness={1} />
-      </mesh>
-
-      {/* Ceiling light strips (thin emissive bars on ceiling every ~3 cells) */}
-      {Array.from({ length: Math.floor(maze.width / 2) }, (_, ci) =>
-        Array.from({ length: Math.floor(maze.height / 2) }, (_, ri) => (
-          <mesh
-            key={`cs-${ci}-${ri}`}
-            position={[ci * CELL * 2 + CELL, WALL_H - 0.02, ri * CELL * 2 + CELL]}
-            rotation={[Math.PI / 2, 0, 0]}
-          >
-            <planeGeometry args={[0.18, 2.5]} />
-            <meshStandardMaterial
-              color="#200010"
-              emissive="#440020"
-              emissiveIntensity={0.35}
-              roughness={0.5}
-            />
-          </mesh>
-        ))
-      )}
-
-      {/* Staircase */}
-      <StaircaseMarker position={[maze.stairPos.x, 0, maze.stairPos.z]} />
-
-      {/* Flickering danger lights */}
-      {maze.flickerLightPositions.slice(0, 14).map((pos, i) => (
-        <FlickerLight key={i} position={[pos.x, WALL_H - 0.35, pos.z]} seed={i} />
+      {/* ── Static overhead fill grid (dim neutral white, no flicker) ── */}
+      {overheadPositions.map((p, i) => (
+        <pointLight key={`oh-${i}`} position={[p.x, WALL_H - 0.08, p.z]} color="#cce0ff" intensity={0.25} distance={9} />
       ))}
 
-      {/* Pickups */}
+      <PointerLockControls ref={controlsRef as React.RefObject<never>} />
+
+      {/* ── Walls (textured) ── */}
+      <WallMesh maze={maze} />
+
+      {/* ── Floor ── */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[maze.width * CELL / 2, 0, maze.height * CELL / 2]}>
+        <planeGeometry args={[maze.width * CELL + 14, maze.height * CELL + 14]} />
+        <meshStandardMaterial map={floorTex} color="#ccaaaa" roughness={0.9} metalness={0.08} />
+      </mesh>
+
+      {/* ── Ceiling ── */}
+      <mesh rotation={[Math.PI / 2, 0, 0]} position={[maze.width * CELL / 2, WALL_H, maze.height * CELL / 2]}>
+        <planeGeometry args={[maze.width * CELL + 14, maze.height * CELL + 14]} />
+        <meshStandardMaterial map={ceilTex} color="#c0a8a8" roughness={0.98} />
+      </mesh>
+
+      {/* ── Wall torches ── */}
+      {torchPositions.map((p, i) => (
+        <TorchLight key={`torch-${i}`} x={p.x} z={p.z} seed={i} />
+      ))}
+
+      {/* ── Hanging lanterns ── */}
+      {lanternPositions.map((p, i) => (
+        <LanternLight key={`lantern-${i}`} x={p.x} z={p.z} seed={i + 20} />
+      ))}
+
+      {/* ── Floor candles ── */}
+      {candlePositions.map((p, i) => (
+        <CandleLight key={`candle-${i}`} x={p.x} z={p.z} seed={i + 40} />
+      ))}
+
+      {/* ── Cold ceiling leak lights ── */}
+      {leakPositions.map((p, i) => (
+        <LeakLight key={`leak-${i}`} x={p.x} z={p.z} seed={i + 60} />
+      ))}
+
+      {/* ── Red danger flicker lights (remaining positions) ── */}
+      {maze.flickerLightPositions.slice(0, 10).map((pos, i) => (
+        <FlickerLight key={`fl-${i}`} position={[pos.x, WALL_H - 0.4, pos.z]} seed={i} />
+      ))}
+
+      {/* ── Staircase ── */}
+      <StaircaseMarker position={[maze.stairPos.x, 0, maze.stairPos.z]} />
+
+      {/* ── Pickups ── */}
       {maze.pickups.map((p, i) => (
         <PickupMesh
           key={i}
@@ -682,7 +1056,7 @@ export function GameScene({
         />
       ))}
 
-      {/* Monsters */}
+      {/* ── Monsters ── */}
       {monsters.map((m, i) => (
         <MonsterMesh
           key={m.id}
@@ -691,7 +1065,7 @@ export function GameScene({
         />
       ))}
 
-      {/* Weapon view model */}
+      {/* ── Weapon ── */}
       <WeaponViewModel
         isReloadingRef={isReloadingRef}
         bobPhaseRef={bobPhaseRef}

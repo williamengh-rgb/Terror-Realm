@@ -1,0 +1,74 @@
+Please improve the visual atmosphere and environmental readability of the horror game while keeping the same core gameplay, map structure, 3D models, and overall horror aesthetic. The game should still feel dark, eerie, and tense, but players should no longer struggle to see the environment clearly.
+
+Lighting & Atmosphere
+The game needs to be significantly brighter overall.
+The flashlight should NOT be the only meaningful light source in the game.
+The flashlight should function more as a visibility enhancement tool rather than the player’s sole source of vision.
+Increase the flashlight field of view substantially so the illuminated area covers most of the screen instead of a tiny circular spotlight.
+The flashlight beam should feel soft and realistic with smoother light falloff.
+Environmental Lighting
+
+Add multiple environmental light sources throughout the level to improve visibility while preserving horror ambience, including:
+
+Wall torches
+Flickering lanterns
+Candles
+Dim overhead lights
+Ambient glow from certain rooms or hallways
+Small pools of warm or cold light that create atmosphere and depth
+
+The goal is to create layered cinematic lighting instead of pure darkness. Players should always be able to roughly understand the space around them while still feeling tension and unease. Horror should come from atmosphere and sound design, not from being unable to see.
+
+Good horror lighting uses contrast and environmental storytelling rather than complete blackness.
+
+Monster Design
+The enemies/monsters should specifically use the 3D character models that were previously provided.
+Do not replace them with placeholder enemies or generic creatures.
+Improve their lighting and visibility slightly so players can actually identify them in dark environments.
+Wall & Environment Textures
+
+The walls currently feel too flat and plain. Add layered environmental textures and detail so movement through the environment feels immersive and realistic.
+
+Walls should include things like:
+
+Cracks
+Stains
+Mold
+Dirt buildup
+Water damage
+Vines and ivy
+Rust
+Scratches
+Peeling paint
+Grimy concrete
+Damaged stone or brick patterns
+
+Use realistic seamless horror textures and layered materials instead of flat colors. Environmental textures should help players perceive movement and depth while exploring. Good horror environments rely heavily on grime, decay, and surface detail.
+
+Texture & Material Direction
+
+Search online for high-quality horror texture references and apply realistic PBR-style materials where possible. Inspiration should include:
+
+Abandoned hospitals
+Underground catacombs
+Haunted castles
+Damp basements
+Ruined stone corridors
+Moldy industrial environments
+
+Recommended texture styles:
+
+Cracked concrete
+Dirty stone
+Moldy wood
+Old wallpaper
+Rusted metal
+Organic slime
+Vines and ivy overlays
+Wet stained surfaces
+
+Detailed texture layering and ambient occlusion should make walls, floors, and ceilings feel aged, damp, and believable rather than smooth and empty.
+
+Overall Goal
+
+The goal is to preserve the horror atmosphere while dramatically improving visibility, immersion, environmental detail, and visual quality. The player should feel tense and uneasy because of the environment, lighting, and monsters — not because the game is too dark to understand visually.
