@@ -1,0 +1,34 @@
+Please improve the current horror game while keeping the overall structure, map layout, 3D models, and core gameplay mostly the same. The atmosphere should remain dark and unsettling, but the game needs to be visually clearer and easier to play.
+
+Lighting & Visibility
+Increase the overall ambient lighting slightly so players can actually see the environment.
+Keep the dark horror ambience, but avoid making areas completely black.
+The flashlight beam/circle is currently too small — make the illuminated area significantly larger and smoother.
+Add subtle environmental lighting so walls, floors, and ceilings remain visible even without directly aiming the flashlight at them.
+Environment Improvements
+Add visible floor and ceiling geometry throughout the level.
+Give the walls more texture/detail so movement is easier to perceive when walking alongside them.
+Preserve the existing art style and environment design, just improve readability and spatial awareness.
+Movement & Controls
+Movement currently feels buggy or unresponsive. Improve movement feedback so it is obvious when the player is moving.
+WASD should strictly control player movement direction.
+Mouse/touchpad movement should strictly control camera look direction.
+Movement should feel smooth and responsive with no delay or stuttering.
+Add subtle head bobbing or weapon sway to reinforce movement feedback.
+First-Person Experience
+The game should remain fully first-person.
+The player should always be able to see their hands and equipped weapon on screen.
+Improve weapon positioning and animations to make the perspective feel grounded and immersive.
+Weapon System
+The player should start with the gun immediately in the first level/scene.
+The gun should have unlimited reserve ammo.
+The magazine size should be 15 shots before requiring a reload.
+Reloading should still be necessary after every 15 bullets.
+Add clear reload feedback/animation/audio so the player understands when reloading occurs.
+Crosshair
+Replace the current crosshair with a more traditional FPS-style crosshair.
+Make it clean, centered, and easy to see against dark environments.
+General Polish
+Improve responsiveness and stability overall.
+Reduce bugs related to movement, camera control, and collision.
+Keep the game’s horror tone and existing content intact while improving clarity, playability, and immersion.

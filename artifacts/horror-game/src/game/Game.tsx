@@ -7,54 +7,53 @@ import { generateMaze } from './mazeGen';
 import type { MazeData, PickupType } from './types';
 import { audioEngine } from './audio';
 
+const MAG_SIZE = 15;
+
 type GamePhase = 'start' | 'playing' | 'dead' | 'descending';
 
 export default function Game() {
-  const [phase, setPhase] = useState<GamePhase>('start');
-  const [floor, setFloor] = useState(1);
-  const [maze, setMaze] = useState<MazeData>(() => generateMaze(10, 10));
+  const [phase, setPhase]         = useState<GamePhase>('start');
+  const [floor, setFloor]         = useState(1);
+  const [maze, setMaze]           = useState<MazeData>(() => generateMaze(10, 10));
 
   // HUD state
-  const [health, setHealth] = useState(100);
-  const [ammo, setAmmo] = useState(0);
-  const [stamina, setStamina] = useState(100);
-  const [kills, setKills] = useState(0);
-  const [hasPistol, setHasPistol] = useState(false);
-  const [isLocked, setIsLocked] = useState(false);
+  const [health, setHealth]       = useState(100);
+  const [ammo, setAmmo]           = useState(MAG_SIZE);
+  const [stamina, setStamina]     = useState(100);
+  const [kills, setKills]         = useState(0);
+  const [isLocked, setIsLocked]   = useState(false);
+  const [isReloading, setIsReloading] = useState(false);
   const [jumpScare, setJumpScare] = useState(false);
-  const [messages, setMessages] = useState<string[]>([]);
+  const [messages, setMessages]   = useState<string[]>([]);
 
-  const floorRef = useRef(1);
-  const killsRef = useRef(0);
-  const phaseRef = useRef<GamePhase>('start');
+  const floorRef  = useRef(1);
+  const killsRef  = useRef(0);
+  const phaseRef  = useRef<GamePhase>('start');
 
   const addMessage = useCallback((msg: string) => {
     setMessages(prev => [msg, ...prev].slice(0, 4));
-    const timer = setTimeout(() => {
+    setTimeout(() => {
       setMessages(prev => prev.filter(m => m !== msg));
     }, 5000);
-    return () => clearTimeout(timer);
   }, []);
 
   const handleStart = useCallback(() => {
     audioEngine.startAmbient();
-    floorRef.current = 1;
-    killsRef.current = 0;
-    phaseRef.current = 'playing';
+    floorRef.current  = 1;
+    killsRef.current  = 0;
+    phaseRef.current  = 'playing';
     setFloor(1);
     setKills(0);
     setHealth(100);
-    setAmmo(0);
-    setHasPistol(false);
+    setAmmo(MAG_SIZE);
+    setIsReloading(false);
     setMessages([]);
     setMaze(generateMaze(10, 10));
     setPhase('playing');
-    setTimeout(() => addMessage('Find the glowing staircase to descend deeper...'), 1000);
+    setTimeout(() => addMessage('Find the glowing blue staircase to descend deeper...'), 1200);
   }, [addMessage]);
 
-  const handleRestart = useCallback(() => {
-    handleStart();
-  }, [handleStart]);
+  const handleRestart = useCallback(() => handleStart(), [handleStart]);
 
   const handleHealthChange = useCallback((h: number) => {
     const clamped = Math.max(0, h);
@@ -65,13 +64,14 @@ export default function Game() {
     }
   }, []);
 
-  const handleAmmoChange = useCallback((a: number) => setAmmo(a), []);
+  const handleAmmoChange    = useCallback((a: number) => setAmmo(a), []);
   const handleStaminaChange = useCallback((s: number) => setStamina(s), []);
+  const handleReloadChange  = useCallback((r: boolean) => setIsReloading(r), []);
 
   const handleKill = useCallback(() => {
     killsRef.current++;
     setKills(killsRef.current);
-    const msgs = ['Enemy down.', 'One less threat.', 'Keep moving.', 'It\'s dead. For now.'];
+    const msgs = ['Enemy down.', 'One less threat.', 'Keep moving.', "It's dead. For now."];
     addMessage(msgs[Math.floor(Math.random() * msgs.length)]);
   }, [addMessage]);
 
@@ -82,7 +82,7 @@ export default function Game() {
     audioEngine.playDescend();
     setTimeout(() => {
       floorRef.current++;
-      const f = floorRef.current;
+      const f    = floorRef.current;
       const size = Math.min(8 + f * 2, 20);
       setFloor(f);
       setMaze(generateMaze(size, size));
@@ -100,12 +100,9 @@ export default function Game() {
   }, [addMessage]);
 
   const handlePickup = useCallback((type: PickupType) => {
-    if (type === 'pistol') {
-      setHasPistol(true);
-      setAmmo(6);
-      addMessage('You found a pistol. Left-click to shoot.');
-    } else if (type === 'ammo') {
-      addMessage('+6 ammunition');
+    // Pistol pickups now just give ammo (player always has gun)
+    if (type === 'pistol' || type === 'ammo') {
+      addMessage('+ammo replenished');
     } else if (type === 'health') {
       addMessage('+25 health');
     }
@@ -117,7 +114,7 @@ export default function Game() {
     setTimeout(() => setJumpScare(false), 700);
   }, []);
 
-  // Occasional creepy announcements
+  // Occasional creepy system messages
   useEffect(() => {
     if (phase !== 'playing') return;
     const announcements = [
@@ -128,21 +125,21 @@ export default function Game() {
       'Power levels at 3%. Flashlight battery: [ERROR]',
     ];
     const interval = setInterval(() => {
-      if (Math.random() < 0.3) {
+      if (Math.random() < 0.3)
         addMessage(announcements[Math.floor(Math.random() * announcements.length)]);
-      }
     }, 35000);
     return () => clearInterval(interval);
   }, [phase, addMessage]);
 
   return (
     <div style={{ width: '100vw', height: '100vh', position: 'relative', background: '#000', overflow: 'hidden' }}>
-      {/* Canvas - always rendered when not at start */}
+      {/* Three.js canvas — mounted whenever not on start screen */}
       {phase !== 'start' && (
         <Canvas
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
-          camera={{ fov: 80, near: 0.05, far: 100 }}
+          camera={{ fov: 80, near: 0.03, far: 120 }}
           dpr={[1, 1.5]}
+          gl={{ antialias: true }}
         >
           <GameScene
             maze={maze}
@@ -156,6 +153,7 @@ export default function Game() {
             onPickup={handlePickup}
             onJumpScare={handleJumpScare}
             onLockChange={setIsLocked}
+            onReloadChange={handleReloadChange}
           />
         </Canvas>
       )}
@@ -163,17 +161,12 @@ export default function Game() {
       {/* Start screen */}
       {phase === 'start' && <StartScreen onStart={handleStart} />}
 
-      {/* Death screen overlay */}
+      {/* Death screen */}
       {phase === 'dead' && (
-        <StartScreen
-          onStart={handleRestart}
-          isDead
-          kills={kills}
-          floor={floor}
-        />
+        <StartScreen onStart={handleRestart} isDead kills={kills} floor={floor} />
       )}
 
-      {/* Descending overlay */}
+      {/* Descend transition */}
       {phase === 'descending' && (
         <div className="descend-overlay">
           <div className="descend-text">DESCENDING</div>
@@ -187,16 +180,17 @@ export default function Game() {
           health={health}
           maxHealth={100}
           stamina={stamina}
-          ammo={ammo}
+          magAmmo={ammo}
+          magSize={MAG_SIZE}
           floor={floor}
           kills={kills}
-          hasPistol={hasPistol}
           isLocked={isLocked}
+          isReloading={isReloading}
           messages={messages}
         />
       )}
 
-      {/* Jump scare */}
+      {/* Jump scare flash */}
       {jumpScare && <div className="jumpscare-overlay" />}
     </div>
   );
